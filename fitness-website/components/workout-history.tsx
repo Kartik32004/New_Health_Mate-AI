@@ -85,9 +85,12 @@ export default function WorkoutHistory() {
 
   // Filter workouts based on search term and workout type
   const filteredWorkouts = workoutHistory.filter((workout) => {
-    const matchesSearch = searchTerm === "" || workout.name.toLowerCase().includes(searchTerm.toLowerCase())
+    const name = workout?.name ?? ''
+    const type = workout?.type ?? ''
 
-    const matchesType = workoutType === "all" || workout.type.toLowerCase() === workoutType.toLowerCase()
+    const matchesSearch = searchTerm === "" || String(name).toLowerCase().includes(searchTerm.toLowerCase())
+
+    const matchesType = workoutType === "all" || String(type).toLowerCase() === workoutType.toLowerCase()
 
     return matchesSearch && matchesType
   })
@@ -193,7 +196,7 @@ export default function WorkoutHistory() {
             <CardContent>
               {filteredWorkouts.length > 0 ? (
                 <div className="space-y-4">
-                  {filteredWorkouts.map((workout) => (
+                    {filteredWorkouts.map((workout) => (
                     <div
                       key={workout.id}
                       className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50 transition-colors"
@@ -203,9 +206,9 @@ export default function WorkoutHistory() {
                           <Dumbbell className="h-5 w-5 text-primary" />
                         </div>
                         <div>
-                          <div className="font-medium">{workout.name}</div>
+                          <div className="font-medium">{workout.name ?? 'Workout'}</div>
                           <div className="text-sm text-muted-foreground">
-                            {format(new Date(workout.date), "PPP")} • {workout.duration} min • {workout.calories}{" "}
+                            {format(new Date(workout.date), "PPP")} • {workout.duration ?? workout.durationSeconds ?? 0} min • {workout.calories ?? workout.caloriesBurned ?? 0} {" "}
                             calories
                           </div>
                         </div>

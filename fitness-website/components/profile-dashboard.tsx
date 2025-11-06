@@ -1,15 +1,16 @@
-//components\profile-dashboard.tsx
 "use client"
 
 import { useState, useEffect } from "react"
 import { Activity, Calendar, TrendingUp, Award, Clock, BarChart3, Flame, Dumbbell } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Progress } from "@/components/ui/progress"
 import { Button } from "@/components/ui/button"
-import { auth, db, rtdb } from "@/firebase-config"
-import { doc, getDoc, setDoc } from "firebase/firestore"
-import { ref, onValue } from "firebase/database"
+import { auth, db } from "@/firebase-config"
+import { doc, getDoc } from "firebase/firestore"
 import { useRouter } from "next/navigation"
+import { getWorkoutStats, WorkoutStats, getRecentWorkouts, WorkoutSession } from "@/lib/workout-data-service"
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, Legend } from "recharts"
 
 export default function ProfileDashboard() {
   const [userData, setUserData] = useState<any>({
@@ -22,13 +23,10 @@ export default function ProfileDashboard() {
     weightLoss: 0,
   })
 
-  const [workoutStats, setWorkoutStats] = useState<any>({
-    correctPostures: 0,
-    incorrectPostures: 0,
-    totalSessions: 0,
-    lastWorkout: null,
-  })
-
+  const [allWorkoutStats, setAllWorkoutStats] = useState<WorkoutStats | null>(null)
+  const [pushupStats, setPushupStats] = useState<WorkoutStats | null>(null)
+  const [squatStats, setSquatStats] = useState<WorkoutStats | null>(null)
+  const [recentWorkouts, setRecentWorkouts] = useState<WorkoutSession[]>([])
   const [loading, setLoading] = useState(true)
   const router = useRouter()
 
@@ -39,55 +37,39 @@ export default function ProfileDashboard() {
       return
     }
 
-    // Fetch user profile data from Firestore
-    const fetchUserData = async () => {
+    const fetchData = async () => {
       try {
+        // Fetch user profile data
         const userDocRef = doc(db, "users", user.uid)
         const userDoc = await getDoc(userDocRef)
 
         if (userDoc.exists()) {
           setUserData({
-            displayName: user.displayName || "User",
+            displayName: user.displayName || "",
             ...userDoc.data(),
           })
-        } else {
-          // Create a new user document if it doesn't exist
-          const newUserData = {
-            displayName: user.displayName || "User",
-            email: user.email,
-            workoutsCompleted: 0,
-            caloriesBurned: 0,
-            streak: 0,
-            weeklyGoal: 5,
-            calorieGoal: 2500,
-            weightLoss: 0,
-            createdAt: new Date(),
-          }
-
-          await setDoc(userDocRef, newUserData)
-          setUserData(newUserData)
         }
+
+        // Fetch workout statistics
+        const [allStats, pushStats, squatStatsData, workouts] = await Promise.all([
+          getWorkoutStats(), // All workouts
+          getWorkoutStats('pushup'),
+          getWorkoutStats('squat'),
+          getRecentWorkouts(7) // Last 7 workouts
+        ])
+
+        setAllWorkoutStats(allStats)
+        setPushupStats(pushStats)
+        setSquatStats(squatStatsData)
+        setRecentWorkouts(workouts)
       } catch (error) {
-        console.error("Error fetching user data:", error)
+        console.error("Error fetching data:", error)
+      } finally {
+        setLoading(false)
       }
     }
 
-    // Listen to real-time workout stats from Realtime Database
-    const workoutStatsRef = ref(rtdb, `workoutStats/${user.uid}`)
-    const unsubscribe = onValue(workoutStatsRef, (snapshot) => {
-      const data = snapshot.val()
-      if (data) {
-        setWorkoutStats(data)
-      }
-      setLoading(false)
-    })
-
-    fetchUserData()
-
-    return () => {
-      // Clean up the listener
-      unsubscribe()
-    }
+    fetchData()
   }, [router])
 
   if (loading) {
@@ -98,266 +80,239 @@ export default function ProfileDashboard() {
     )
   }
 
+  // Prepare chart data
+  const chartData = recentWorkouts.reverse().map((workout, index) => ({
+    name: `W${index + 1}`,
+    date: new Date(workout.date).toLocaleDateString(),
+    reps: workout.totalReps,
+    calories: workout.caloriesBurned,
+    formScore: workout.averageFormScore,
+  }))
+
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* Welcome and Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="md:col-span-2 border-2 border-primary/20">
-          <CardHeader className="pb-2 p-4 sm:p-6">
-            <CardTitle className="text-lg sm:text-xl">Welcome back, {userData.displayName}!</CardTitle>
-            <CardDescription className="text-sm">Here's your health summary for this week</CardDescription>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-6 pt-0">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="w-full sm:w-auto">
-                <div className="text-xl sm:text-2xl font-bold">
-                  {userData.workoutsCompleted} of {userData.weeklyGoal}
-                </div>
-                <div className="text-xs sm:text-sm text-muted-foreground">Weekly workouts completed</div>
-              </div>
-              <div className="w-full sm:w-auto">
-                <div className="text-xl sm:text-2xl font-bold">{userData.streak} days</div>
-                <div className="text-xs sm:text-sm text-muted-foreground">Current streak</div>
-              </div>
-              <div className="w-full sm:w-auto">
-                <div className="text-xl sm:text-2xl font-bold">
-                  {userData.weightLoss > 0 ? `${userData.weightLoss} kg` : "N/A"}
-                </div>
-                <div className="text-xs sm:text-sm text-muted-foreground">Weight loss this month</div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-2 border-primary/20">
-          <CardHeader className="pb-2 p-4 sm:p-6">
-            <CardTitle className="text-sm font-medium">Calories Burned</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-6 pt-0">
-            <div className="text-xl sm:text-2xl font-bold">{userData.caloriesBurned}</div>
-            <div className="text-xs text-muted-foreground">This week</div>
-            <div className="mt-3 sm:mt-4 h-1 w-full bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="bg-primary h-full rounded-full"
-                style={{ width: `${Math.min((userData.caloriesBurned / userData.calorieGoal) * 100, 100)}%` }}
-              ></div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-2 border-primary/20">
-          <CardHeader className="pb-2 p-4 sm:p-6">
-            <CardTitle className="text-sm font-medium">Posture Quality</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-6 pt-0">
-            <div className="text-xl sm:text-2xl font-bold">
-              {workoutStats.totalSessions > 0
-                ? `${Math.round((workoutStats.correctPostures / (workoutStats.correctPostures + workoutStats.incorrectPostures)) * 100)}%`
-                : "N/A"}
-            </div>
-            <div className="text-xs text-muted-foreground">Correct posture rate</div>
-            <div className="mt-3 sm:mt-4 h-1 w-full bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="bg-primary h-full rounded-full"
-                style={{
-                  width:
-                    workoutStats.totalSessions > 0
-                      ? `${Math.round((workoutStats.correctPostures / (workoutStats.correctPostures + workoutStats.incorrectPostures)) * 100)}%`
-                      : "0%",
-                }}
-              ></div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Weekly Goals */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Weekly Goals</CardTitle>
-          <CardDescription>Your progress towards this week's targets</CardDescription>
+      {/* Welcome Section */}
+      <Card className="border-2 border-primary/20">
+        <CardHeader className="pb-2 p-4 sm:p-6">
+          <CardTitle className="text-lg sm:text-xl">Welcome back, {userData.displayName}!</CardTitle>
+          <CardDescription className="text-sm">Here's your fitness summary</CardDescription>
         </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center">
-                  <Activity className="h-4 w-4 mr-2 text-primary" />
-                  <span>Complete {userData.weeklyGoal} workouts</span>
-                </div>
-                <span className="text-sm font-medium">
-                  {userData.workoutsCompleted}/{userData.weeklyGoal}
-                </span>
-              </div>
-              <Progress
-                value={(userData.workoutsCompleted / userData.weeklyGoal) * 100}
-                className="bg-gray-200 dark:bg-gray-700"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center">
-                  <TrendingUp className="h-4 w-4 mr-2 text-primary" />
-                  <span>Burn {userData.calorieGoal} calories</span>
-                </div>
-                <span className="text-sm font-medium">
-                  {userData.caloriesBurned}/{userData.calorieGoal}
-                </span>
-              </div>
-              <Progress
-                value={(userData.caloriesBurned / userData.calorieGoal) * 100}
-                className="bg-gray-200 dark:bg-gray-700"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center">
-                  <Award className="h-4 w-4 mr-2 text-primary" />
-                  <span>Maintain correct posture</span>
-                </div>
-                <span className="text-sm font-medium">
-                  {workoutStats.totalSessions > 0
-                    ? `${workoutStats.correctPostures}/${workoutStats.correctPostures + workoutStats.incorrectPostures}`
-                    : "N/A"}
-                </span>
-              </div>
-              <Progress
-                value={
-                  workoutStats.totalSessions > 0
-                    ? (workoutStats.correctPostures / (workoutStats.correctPostures + workoutStats.incorrectPostures)) *
-                      100
-                    : 0
-                }
-                className="bg-gray-200 dark:bg-gray-700"
-              />
-            </div>
-          </div>
-        </CardContent>
       </Card>
 
-      {/* Recent Activity and Upcoming */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-        <Card>
-          <CardHeader className="p-4 sm:p-6">
-            <CardTitle className="text-lg sm:text-xl">Recent Activity</CardTitle>
-            <CardDescription className="text-sm">Your latest workouts and achievements</CardDescription>
+      {/* Statistics Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="border-2 border-primary/20">
+          <CardHeader className="pb-2 p-4">
+            <CardTitle className="text-sm font-medium">Total Workouts</CardTitle>
           </CardHeader>
-          <CardContent className="p-4 sm:p-6 pt-0">
-            {workoutStats.totalSessions > 0 ? (
-              <div className="space-y-4">
-                <div className="flex items-start gap-4">
-                  <div className="bg-primary/10 p-2 rounded-full">
-                    <Dumbbell className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="font-medium">Last Workout Session</div>
-                    <div className="text-sm text-muted-foreground">
-                      {workoutStats.lastWorkout ? new Date(workoutStats.lastWorkout).toLocaleString() : "N/A"}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-4">
-                  <div className="bg-primary/10 p-2 rounded-full">
-                    <Flame className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="font-medium">Calories Burned</div>
-                    <div className="text-sm text-muted-foreground">
-                      {workoutStats.lastSessionCalories || 0} calories in last session
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-4">
-                  <div className="bg-primary/10 p-2 rounded-full">
-                    <Award className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="font-medium">Posture Quality</div>
-                    <div className="text-sm text-muted-foreground">
-                      {workoutStats.lastSessionCorrectPostures || 0} correct postures in last session
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <div className="text-muted-foreground mb-4">No workout sessions recorded yet</div>
-                <Button onClick={() => router.push("/workouts")}>Start Your First Workout</Button>
-              </div>
-            )}
+          <CardContent className="p-4 pt-0">
+            <div className="text-2xl font-bold">{allWorkoutStats?.totalWorkouts || 0}</div>
+            <div className="text-xs text-muted-foreground">All time sessions</div>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="p-4 sm:p-6">
-            <CardTitle className="text-lg sm:text-xl">Recommendations</CardTitle>
-            <CardDescription className="text-sm">Personalized suggestions based on your activity</CardDescription>
+        <Card className="border-2 border-primary/20">
+          <CardHeader className="pb-2 p-4">
+            <CardTitle className="text-sm font-medium">Total Reps</CardTitle>
           </CardHeader>
-          <CardContent className="p-4 sm:p-6 pt-0">
-            <div className="space-y-4">
-              {workoutStats.totalSessions > 0 ? (
-                <>
-                  <div className="flex items-start gap-4">
-                    <div className="bg-primary/10 p-2 rounded-full">
-                      <Dumbbell className="h-5 w-5 text-primary" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-medium">Workout Suggestion</div>
-                      <div className="text-sm text-muted-foreground">
-                        {workoutStats.correctPostures > workoutStats.incorrectPostures
-                          ? "Try increasing workout intensity for better results"
-                          : "Focus on improving your form during exercises"}
-                      </div>
-                    </div>
-                  </div>
+          <CardContent className="p-4 pt-0">
+            <div className="text-2xl font-bold">{allWorkoutStats?.totalReps || 0}</div>
+            <div className="text-xs text-muted-foreground">Push-ups & Squats</div>
+          </CardContent>
+        </Card>
 
-                  <div className="flex items-start gap-4">
-                    <div className="bg-primary/10 p-2 rounded-full">
-                      <BarChart3 className="h-5 w-5 text-primary" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="font-medium">Progress Check</div>
-                      <div className="text-sm text-muted-foreground">
-                        {userData.streak >= 3
-                          ? "Great job maintaining your streak! Keep it up!"
-                          : "Try to work out consistently to build a streak"}
-                      </div>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-start gap-4">
-                  <div className="bg-primary/10 p-2 rounded-full">
-                    <Clock className="h-5 w-5 text-primary" />
-                  </div>
-                  <div className="flex-1">
-                    <div className="font-medium">Get Started</div>
-                    <div className="text-sm text-muted-foreground">
-                      Complete your first workout to receive personalized recommendations
-                    </div>
-                  </div>
-                </div>
-              )}
+        <Card className="border-2 border-primary/20">
+          <CardHeader className="pb-2 p-4">
+            <CardTitle className="text-sm font-medium">Calories Burned</CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-0">
+            <div className="text-2xl font-bold">{allWorkoutStats?.totalCalories || 0}</div>
+            <div className="text-xs text-muted-foreground">Total burned</div>
+          </CardContent>
+        </Card>
 
-              <div className="flex items-start gap-4">
-                <div className="bg-primary/10 p-2 rounded-full">
-                  <Calendar className="h-5 w-5 text-primary" />
-                </div>
-                <div className="flex-1">
-                  <div className="font-medium">Weekly Report</div>
-                  <div className="text-sm text-muted-foreground">
-                    Your weekly progress report will be available on Sunday
-                  </div>
-                </div>
-              </div>
+        <Card className="border-2 border-primary/20">
+          <CardHeader className="pb-2 p-4">
+            <CardTitle className="text-sm font-medium">Form Accuracy</CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-0">
+            <div className="text-2xl font-bold">
+              {allWorkoutStats 
+                ? Math.round((allWorkoutStats.correctPostures / (allWorkoutStats.correctPostures + allWorkoutStats.incorrectPostures || 1)) * 100)
+                : 0}%
             </div>
+            <div className="text-xs text-muted-foreground">Correct posture rate</div>
           </CardContent>
         </Card>
       </div>
+
+      {/* Workout Type Breakdown */}
+      <Tabs defaultValue="all" className="space-y-4">
+        <TabsList className="grid w-full grid-cols-3">
+          <TabsTrigger value="all">All Workouts</TabsTrigger>
+          <TabsTrigger value="pushup">Push-ups</TabsTrigger>
+          <TabsTrigger value="squat">Squats</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="all" className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Recent Performance</CardTitle>
+                <CardDescription>Last 7 workout sessions</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {chartData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={250}>
+                    <LineChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" />
+                      <YAxis />
+                      <Tooltip />
+                      <Legend />
+                      <Line type="monotone" dataKey="reps" stroke="#8884d8" name="Reps" />
+                      <Line type="monotone" dataKey="formScore" stroke="#82ca9d" name="Form %" />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="text-center py-8 text-muted-foreground">
+                    No workout data yet. Start exercising!
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Calories Over Time</CardTitle>
+                <CardDescription>Calories burned per session</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {chartData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={250}>
+                    <LineChart data={chartData}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="name" />
+                      <YAxis />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="calories" stroke="#ff7300" name="Calories" />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="text-center py-8 text-muted-foreground">
+                    No calorie data yet
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="pushup" className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Total Push-ups</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold text-blue-600">{pushupStats?.totalReps || 0}</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Sessions</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold">{pushupStats?.totalWorkouts || 0}</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Accuracy</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold text-green-600">
+                  {pushupStats 
+                    ? Math.round((pushupStats.correctPostures / (pushupStats.correctPostures + pushupStats.incorrectPostures || 1)) * 100)
+                    : 0}%
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="squat" className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Total Squats</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold text-purple-600">{squatStats?.totalReps || 0}</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Sessions</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold">{squatStats?.totalWorkouts || 0}</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Accuracy</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold text-green-600">
+                  {squatStats 
+                    ? Math.round((squatStats.correctPostures / (squatStats.correctPostures + squatStats.incorrectPostures || 1)) * 100)
+                    : 0}%
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Recent Activity */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent Workouts</CardTitle>
+          <CardDescription>Your latest exercise sessions</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {recentWorkouts.length > 0 ? (
+            <div className="space-y-4">
+              {recentWorkouts.reverse().slice(0, 5).map((workout, index) => (
+                <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
+                  <div className="flex items-center gap-4">
+                    <div className={`p-2 rounded-full ${workout.workoutType === 'pushup' ? 'bg-blue-100' : 'bg-purple-100'}`}>
+                      <Dumbbell className={`h-5 w-5 ${workout.workoutType === 'pushup' ? 'text-blue-600' : 'text-purple-600'}`} />
+                    </div>
+                    <div>
+                      <div className="font-medium capitalize">{workout.workoutType}s</div>
+                      <div className="text-sm text-muted-foreground">
+                        {new Date(workout.date).toLocaleDateString()} • {workout.totalReps} reps • {Math.round(workout.duration / 60)} min
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-semibold">{workout.caloriesBurned} cal</div>
+                    <div className="text-sm text-green-600">{workout.averageFormScore}% form</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-8">
+              <Dumbbell className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+              <p className="text-muted-foreground mb-4">No workouts recorded yet</p>
+              <Button onClick={() => router.push("/workouts")}>Start Your First Workout</Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { saveWorkoutSession, calculateCaloriesBurned, calculateFormScore } from "@/lib/workout-data-service";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export default function LiveWorkout() {
@@ -19,6 +20,8 @@ export default function LiveWorkout() {
   const wsRef = useRef<WebSocket | null>(null);
   const [connection, setConnection] = useState<"connecting" | "connected" | "error" | "closed">("closed");
   const [errorDetails, setErrorDetails] = useState<string>("");
+  const [perRepDetails, setPerRepDetails] = useState<any[]>([]);
+  const sessionStartTime = useRef<Date | null>(null);
 
   // Attempt to connect to WebSocket and handle errors properly
   const connectWebSocket = () => {
@@ -73,7 +76,26 @@ export default function LiveWorkout() {
         } else {
           // Handle text data (JSON feedback)
           try {
-            const data = JSON.parse(event.data);
+            const data = JSON.parse(event.data as string);
+            console.debug("WS incoming JSON:", data);
+            // Short feedback about keys received to help debug mapping
+            if (data && typeof data === 'object') {
+              const keys = Object.keys(data).slice(0,6).join(', ');
+              setFeedback(prev => [...prev.slice(-4), `Received: ${keys}`]);
+            }
+
+            // Try to extract totals/correct/incorrect from multiple possible key names
+            const totalCount = Number.isFinite(data.count) ? data.count : (Number.isFinite(data.total_reps) ? data.total_reps : (Number.isFinite(data.totalReps) ? data.totalReps : (Number.isFinite(data.rep_count) ? data.rep_count : undefined)));
+            const correct = Number.isFinite(data.correct_reps) ? data.correct_reps : (Number.isFinite(data.correctReps) ? data.correctReps : (Number.isFinite(data.correct) ? data.correct : undefined));
+            const incorrect = Number.isFinite(data.incorrect_reps) ? data.incorrect_reps : (Number.isFinite(data.incorrectReps) ? data.incorrectReps : (Number.isFinite(data.incorrect) ? data.incorrect : undefined));
+
+            if (typeof correct === 'number' || typeof incorrect === 'number') {
+              setCounts({ correct: typeof correct === 'number' ? correct : counts.correct, incorrect: typeof incorrect === 'number' ? incorrect : counts.incorrect });
+            } else if (typeof totalCount === 'number') {
+              // If only total is provided, keep known correct and attribute rest to incorrect if needed
+              setCounts(prev => ({ correct: prev.correct, incorrect: Math.max(prev.incorrect, totalCount - prev.correct) }));
+            }
+
             handleJsonFeedback(data);
           } catch (e) {
             console.log("Received non-JSON message:", event.data);
@@ -130,12 +152,27 @@ export default function LiveWorkout() {
         }
       });
     }
+
+    // If the server sends per-rep detail, collect it for reporting
+    const repDetail = data.rep_detail || data.repDetail || data.rep;
+    if (repDetail) {
+      // Normalize structure
+      const normalized = {
+        repNumber: repDetail.repNumber ?? repDetail.index ?? (perRepDetails.length + 1),
+        duration: repDetail.duration ?? 0,
+        angles: repDetail.angles || {},
+        mistakes: repDetail.mistakes || []
+      };
+      setPerRepDetails(prev => [...prev, normalized]);
+    }
   };
 
   // Start the workout session
   const startWorkout = async () => {
     setFeedback([]);
     setCounts({ correct: 0, incorrect: 0 });
+    sessionStartTime.current = new Date();
+    setPerRepDetails([]);
     connectWebSocket();
   };
 
@@ -383,6 +420,41 @@ export default function LiveWorkout() {
                 className="px-8 py-4 text-lg"
               >
                 End Workout
+              </Button>
+            )}
+            {permissionGranted && (
+              <Button
+                variant="ghost"
+                size="lg"
+                onClick={async () => {
+                  try {
+                    if (!sessionStartTime.current) sessionStartTime.current = new Date();
+                    const sessionEnd = new Date();
+                    const duration = Math.round((sessionEnd.getTime() - sessionStartTime.current.getTime()) / 1000);
+                    const totalReps = counts.correct + counts.incorrect;
+                    const caloriesBurned = calculateCaloriesBurned('squat', totalReps, duration);
+                    const formScore = calculateFormScore(counts.correct, counts.incorrect);
+
+                    await saveWorkoutSession({
+                      workoutType: 'squat',
+                      date: sessionStartTime.current,
+                      duration,
+                      totalReps,
+                      correctReps: counts.correct,
+                      incorrectReps: counts.incorrect,
+                      caloriesBurned,
+                      averageFormScore: formScore,
+                      notes: `Saved from Live Squat session`,
+                      perRepDetails
+                    } as any);
+                    setFeedback(prev => [...prev, 'Session saved to Firestore']);
+                  } catch (err) {
+                    console.error('Error saving session', err);
+                    setFeedback(prev => [...prev, 'Error saving session']);
+                  }
+                }}
+              >
+                Save Session
               </Button>
             )}
             
