@@ -3,6 +3,7 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getDatabase } from "firebase/database";
+import { getStorage } from "firebase/storage";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -19,8 +20,8 @@ const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 const auth = getAuth(app)
 const db = getFirestore(app)
-/*const storage = getStorage(app)*/
+const storage = getStorage(app)
 const rtdb = getDatabase(app)
 
 
-export { auth, db, /*storage*/ rtdb }
+export { auth, db, storage, rtdb }

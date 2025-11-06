@@ -84,18 +84,15 @@ export default function WorkoutHistory() {
   }, [])
 
   // Filter workouts based on search term and workout type
-  const filteredWorkouts = workoutHistory.filter((workout) => {
-    const name = workout?.name ?? ''
-    const type = workout?.type ?? ''
-
-    const matchesSearch = searchTerm === "" || String(name).toLowerCase().includes(searchTerm.toLowerCase())
-
-    const matchesType = workoutType === "all" || String(type).toLowerCase() === workoutType.toLowerCase()
-
-    return matchesSearch && matchesType
-  })
-
-  const handlePreviousWeek = () => {
+  const filteredWorkouts = workoutHistory
+    .filter((workout) => {
+      if (workoutType === "all") return true
+      return workout?.type?.toLowerCase?.() === workoutType.toLowerCase()
+    })
+    .filter((workout) => {
+      if (!searchTerm) return true
+      return workout?.name?.toLowerCase?.()?.includes(searchTerm.toLowerCase()) ?? false
+    })  const handlePreviousWeek = () => {
     setCurrentDate((prevDate) => subDays(prevDate, 7))
   }
 

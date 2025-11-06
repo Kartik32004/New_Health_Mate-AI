@@ -17,7 +17,52 @@ export default function Home() {
   return (
     <main className="flex min-h-screen flex-col relative">
       <AnimatedBackground />
-      <HeroSection />
+      
+      {/* Hero Section */}
+      <section className="relative min-h-[80vh] flex items-center justify-center hero-gradient px-4 sm:px-6">
+        <div className="container mx-auto text-center">
+          <h1 className="hero-title gradient-text font-bold mb-6">
+            Achieve Your Health Goals With Expert Guidance
+          </h1>
+          <p className="hero-subtitle text-muted-foreground mb-8 max-w-2xl mx-auto">
+            Personalized workout plans, nutrition advice, and progress tracking all in one place. 
+            Start your health journey today.
+          </p>
+          
+          {/* Stats Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
+            <div className="stat-card p-6 rounded-lg">
+              <div className="stat-value text-3xl font-bold mb-2">1,000+</div>
+              <div className="text-sm text-muted-foreground">Active Users</div>
+            </div>
+            <div className="stat-card p-6 rounded-lg">
+              <div className="stat-value text-3xl font-bold mb-2">87%</div>
+              <div className="text-sm text-muted-foreground">Success Rate</div>
+            </div>
+            <div className="stat-card p-6 rounded-lg">
+              <div className="stat-value text-3xl font-bold mb-2">~30 Days</div>
+              <div className="text-sm text-muted-foreground">See Results</div>
+            </div>
+          </div>
+          
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <Button 
+              asChild 
+              className="button-gradient"
+              size="lg"
+            >
+              <Link href="/signup">Get Started</Link>
+            </Button>
+            <Button 
+              asChild 
+              variant="outline" 
+              size="lg"
+            >
+              <Link href="/workouts">Explore Workouts</Link>
+            </Button>
+          </div>
+        </div>
+      </section>
 
       {/* Features Section */}
       <section className="py-12 sm:py-16 px-4 md:px-6 bg-gray-50 dark:bg-secondary relative overflow-hidden">
